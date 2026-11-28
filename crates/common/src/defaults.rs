@@ -7,6 +7,7 @@ pub const TEMPLATES: &[(&str, &str)] = &[
     ("victory", include_str!("../../../examples/server/templates/victory.toml")),
     ("victory-dexnom", include_str!("../../../examples/server/templates/victory-dexnom.toml")),
     ("victory-nvidia", include_str!("../../../examples/server/templates/victory-nvidia.toml")),
+    ("victory-neo", include_str!("../../../examples/server/templates/victory-neo.toml")),
     ("victory-vicetay", include_str!("../../../examples/server/templates/victory-vicetay.toml")),
 ];
 

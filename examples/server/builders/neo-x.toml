@@ -1,0 +1,19 @@
+# The author's 33 rendered / 66 shown. Sharper than Series S, slower.
+extends = "victory-neo"
+name = "Neo · Series X 1440p + DLSS Performance + FSR 3 frame generation"
+description = "Series X 2560x1440 from a 1280x720 scene, DLSS Performance, FSR 3 frame generation 2x."
+tags = ["victory", "neo", "series-x", "dlss", "frame-generation"]
+order = 97
+
+build = [
+  ["cargo", "build", "--locked", "--profile", "{profile}", "-p", "victory", "{cargo_flags...}"],
+  ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "{repo_dir}/scripts/get-nvidia-sdks.ps1"],
+  ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "{repo_dir}/scripts/get-amd-fsr.ps1"],
+]
+
+[vars]
+run_flags = "--res 1440 --dlss performance --framegen 2 --fg-type fsr"
+
+[env]
+VICTORY_STREAMLINE_DIR = "{repo_dir}/nvidia-sdk/Streamline/bin/x64"
+VICTORY_FIDELITYFX_DIR = "{repo_dir}/amd-sdk/FidelityFX/bin"

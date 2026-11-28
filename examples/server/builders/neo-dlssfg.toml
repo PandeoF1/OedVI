@@ -1,0 +1,19 @@
+# DLSS frame generation: RTX 40 or later (RTX 20 and 30 need FSR 3). The card
+# gives what it supports: 4 means 4x on an RTX 50, 2x on an RTX 40. Not measured
+# by the author of the fork.
+extends = "victory-neo"
+name = "Neo · Series S + DLSS Quality + DLSS frame generation"
+description = "Series S, DLSS Quality, DLSS frame generation (2x on RTX 40, up to 4x on RTX 50)."
+tags = ["victory", "neo", "series-s", "dlss", "frame-generation"]
+order = 96
+
+build = [
+  ["cargo", "build", "--locked", "--profile", "{profile}", "-p", "victory", "{cargo_flags...}"],
+  ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "{repo_dir}/scripts/get-nvidia-sdks.ps1"],
+]
+
+[vars]
+run_flags = "--series-s --dlss quality --framegen 4 --fg-type dlss"
+
+[env]
+VICTORY_STREAMLINE_DIR = "{repo_dir}/nvidia-sdk/Streamline/bin/x64"

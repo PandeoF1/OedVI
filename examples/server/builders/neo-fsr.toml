@@ -1,0 +1,21 @@
+# The author's 36 rendered / 73 shown. Needs a GeForce RTX card (DLSS does the
+# upscaling; FSR 3 makes the extra frames). The build fetches NVIDIA's DLSS files
+# and AMD's FSR 3 files, each checked by the scripts against a SHA-256.
+extends = "victory-neo"
+name = "Neo · Series S + DLSS Quality + FSR 3 frame generation"
+description = "Series S, DLSS Quality, AMD FSR 3 frame generation 2x. The build fetches NVIDIA's and AMD's DLLs."
+tags = ["victory", "neo", "series-s", "dlss", "frame-generation"]
+order = 95
+
+build = [
+  ["cargo", "build", "--locked", "--profile", "{profile}", "-p", "victory", "{cargo_flags...}"],
+  ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "{repo_dir}/scripts/get-nvidia-sdks.ps1"],
+  ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "{repo_dir}/scripts/get-amd-fsr.ps1"],
+]
+
+[vars]
+run_flags = "--series-s --dlss quality --framegen 2 --fg-type fsr"
+
+[env]
+VICTORY_STREAMLINE_DIR = "{repo_dir}/nvidia-sdk/Streamline/bin/x64"
+VICTORY_FIDELITYFX_DIR = "{repo_dir}/amd-sdk/FidelityFX/bin"

@@ -1,0 +1,18 @@
+# KyleS98/VIctory-Neo: a build of VIctory that merges the work of several
+# forks (foxhound, trustno1-coder's NVIDIA fork, fxceless, ...). Started like
+# the NVIDIA fork, with `victory play` (its settings are built in): see
+# victory-nvidia.toml for what that implies (`--set VICTORY_X=1` in the run
+# flags, the F1 menu's saved choices win, no automatic warm-up restart).
+# Measured by the author on an RTX 3090 Ti: Series S 39 fps; with DLSS Quality
+# and AMD FSR 3 frame generation 36 rendered, 73 shown.
+#
+# Reviewed at the pinned commit: crates.io dependencies only (no git
+# dependency), build scripts that only set linker flags or fingerprint
+# sources, downloads limited to NVIDIA, AMD, Microsoft (nuget) and GitHub
+# releases, each checked against a SHA-256 written in the code.
+# Not pinned to a later commit on purpose: read the changes, then change `ref`.
+extends = "victory-nvidia"
+repo = "https://github.com/KyleS98/VIctory-Neo"
+ref = "9b61dc922ea237349ce06b819203b33ce05b6f82"
+checkout = "victory-neo"
+tags = ["victory", "neo"]
