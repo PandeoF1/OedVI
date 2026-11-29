@@ -239,6 +239,7 @@ impl Recorder {
             metrics,
             specs: None,
             phases,
+            variant: String::new(),
         })
     }
 }

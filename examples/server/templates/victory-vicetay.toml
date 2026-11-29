@@ -1,20 +1,19 @@
 # TaynanGT/Vice-Tay: a VIctory fork tuned on an RTX 4090 (own DLSS through
-# NVIDIA's NGX, AMD frame generation). Common base of the "Vice-Tay" builders.
+# NVIDIA's NGX, AMD frame generation). Base of the "Vice-Tay" builder.
 #
-# What scripts/play.ps1 of the repository sets on an NVIDIA PC, minus what it
-# picks from the CPU (add them in "Commands and variables" if you want:
-# VICTORY_THIN_THREADS=12, VICTORY_UNDER_THREADS=8, VICTORY_LAND_THREADS=6 on
-# a 16-core CPU; 8, 6 and 4 on an 8-core one).
+# What scripts/play.ps1 of the repository sets on an NVIDIA PC. The parts it
+# picks by machine (thread counts, map threads) are the "Machine" choice of the
+# Options menu, picked by graphics card (the CPU matters too: choose the
+# 8-core profile on an 8-core PC).
 # The title sees no network (the fork answers loopback only), and its DLLs are
 # loaded from the driver or the folders below, never from the current folder.
 #
-# Optional files, none of them in the repository (put the folder in
-# "Commands and variables" as an environment variable):
-#   VICTORY_DLSS_DIR     the folder with nvngx_dlss.dll (NVIDIA DLSS SDK)
-#   VICTORY_FFX_FG_DIR   the folder with amd_fidelityfx_loader_dx12.dll and
-#                        amd_fidelityfx_framegeneration_dx12.dll (FidelityFX
-#                        SDK 2.4.0, Kits/FidelityFX/signedbin)
-# Without them the game still runs (DLSS falls back, no frame generation).
+# The files DLSS and frame generation need are fetched by the build, once, from
+# their owners' own repositories (a sparse clone, the commit checked):
+#   nvngx_dlss.dll      NVIDIA/DLSS, tag v310.9.16 (NVIDIA's licence)
+#   amd_fidelityfx_*    GPUOpen-LibrariesAndSDKs/FidelityFX-SDK, tag v2.4.0
+#                       (AMD's signed DLLs, AMD's licence)
+# Without them the fork refuses to start with DLSS on, hence the fetch.
 extends = "victory"
 repo = "https://github.com/TaynanGT/Vice-Tay"
 # Read in advance (no network call besides the title's loopback, no download,
@@ -22,6 +21,12 @@ repo = "https://github.com/TaynanGT/Vice-Tay"
 ref = "a51fb9d17efaa5d786f9cb89b9bde204694c557b"
 checkout = "vicetay"
 tags = ["victory", "vicetay"]
+
+build = [
+  ["cargo", "build", "--locked", "--profile", "{profile}", "-p", "victory", "{cargo_flags...}"],
+  ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "$ErrorActionPreference = 'Stop'; $d = '{cache_dir}/ffx-sdk'; $b = 'Kits/FidelityFX/signedbin'; if (-not (Test-Path \"$d/$b/amd_fidelityfx_framegeneration_dx12.dll\")) {{ if (Test-Path $d) {{ Remove-Item -Recurse -Force $d }}; git clone --quiet --depth 1 --branch v2.4.0 --filter=blob:none --sparse https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK $d; if ($LASTEXITCODE) {{ throw 'clone failed' }}; git -C $d sparse-checkout set $b; if ($LASTEXITCODE) {{ throw 'sparse-checkout failed' }}; if ((git -C $d rev-parse HEAD) -ne '7539ae8b6568ad29ed78a753404351daf3b5cca7') {{ throw 'unexpected SDK commit' }} }}"],
+  ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "$ErrorActionPreference = 'Stop'; $d = '{cache_dir}/dlss-sdk'; $b = 'lib/Windows_x86_64/rel'; if (-not (Test-Path \"$d/$b/nvngx_dlss.dll\")) {{ if (Test-Path $d) {{ Remove-Item -Recurse -Force $d }}; git clone --quiet --depth 1 --branch v310.9.16 --filter=blob:none --sparse https://github.com/NVIDIA/DLSS $d; if ($LASTEXITCODE) {{ throw 'clone failed' }}; git -C $d sparse-checkout set $b; if ($LASTEXITCODE) {{ throw 'sparse-checkout failed' }}; if ((git -C $d rev-parse HEAD) -ne '9981c6350dc58c0ce21f024fd65e31e851c31689') {{ throw 'unexpected SDK commit' }} }}"],
+]
 
 [vars]
 console = "series-s"
@@ -47,7 +52,71 @@ VICTORY_THIN = "1"
 VICTORY_JOIN_PARTS = "8"
 VICTORY_UPLOAD_AHEAD = "1"
 VICTORY_INDIRECT_BATCH = "2"
-VICTORY_MAP_THREADS = "auto"
-VICTORY_PLACED_ORDER = "1"
 VICTORY_FULLSCREEN = "1"
 VICTORY_PANEL = "1"
+VICTORY_DLSS_DIR = "{cache_dir}/dlss-sdk/lib/Windows_x86_64/rel"
+VICTORY_FFX_FG_DIR = "{cache_dir}/ffx-sdk/Kits/FidelityFX/signedbin"
+
+[[options]]
+id = "console"
+label = "Console"
+description = "Series S is the profile the author measured. DLSS and frame generation need it."
+default = "series-s"
+choices = [
+  { value = "series-s", label = "Series S", vars = { console = "series-s" } },
+  { value = "series-x", label = "Series X", vars = { console = "series-x" } },
+]
+
+[[options]]
+id = "machine"
+label = "Machine"
+description = "Thread counts and memory settings of the fork's profiles. Pick the CPU class too: 16 cores or 8."
+choices = [
+  { value = "nvidia", label = "NVIDIA, 16 cores", env = { VICTORY_THIN_THREADS = "12", VICTORY_UNDER_THREADS = "8", VICTORY_LAND_THREADS = "6", VICTORY_MAP_THREADS = "auto", VICTORY_PLACED_ORDER = "1" } },
+  { value = "nvidia8", label = "NVIDIA, 8 cores", env = { VICTORY_THIN_THREADS = "8", VICTORY_UNDER_THREADS = "6", VICTORY_LAND_THREADS = "4", VICTORY_MAP_THREADS = "1", VICTORY_PLACED_ORDER = "1", VICTORY_PIPELINE_WORKERS = "3", VICTORY_CARD_RESERVE_BUDGETS = "1", VICTORY_CARD_BUFFERS_MIN_KB = "64", VICTORY_CARD_BUFFERS_MB = "1536", VICTORY_CARD_WINDOWS_MB = "1024" } },
+  { value = "amd", label = "AMD Radeon", env = { VICTORY_MAP_THREADS = "1", VICTORY_CARD_AWAKE = "1" } },
+]
+auto = [
+  { gpu = "Radeon|Arc", value = "amd" },
+  { gpu = ".*", value = "nvidia" },
+]
+
+[[options]]
+id = "dlss"
+label = "DLSS (upscaling)"
+description = "NVIDIA's DLSS through NGX, Series S sizes. Needs a GeForce RTX card."
+when = { console = ["series-s"] }
+choices = [
+  { value = "off", label = "Off (the game's own upscaling)" },
+  { value = "quality", label = "Quality", env = { VICTORY_DLSS = "quality" } },
+  { value = "balanced", label = "Balanced", env = { VICTORY_DLSS = "balanced" } },
+  { value = "performance", label = "Performance", env = { VICTORY_DLSS = "performance" } },
+]
+auto = [
+  { gpu = "RTX", value = "quality" },
+  { gpu = ".*", value = "off" },
+]
+
+[[options]]
+id = "framegen"
+label = "Frame generation (AMD, 2x)"
+description = "AMD FSR 3 frame generation, any DirectX 12 card. The fps shown are the frames drawn; the panel's FG OUTPUT FPS is what you see."
+when = { console = ["series-s"] }
+choices = [
+  { value = "off", label = "Off" },
+  { value = "on", label = "On (2x)", env = { VICTORY_FRAMEGEN = "1" } },
+]
+auto = [
+  { gpu = "RTX", value = "on" },
+  { gpu = ".*", value = "off" },
+]
+
+[[options]]
+id = "raytracing"
+label = "Ray tracing"
+description = "The title's own ray-traced indirect light: lit interiors, about a third slower."
+default = "off"
+choices = [
+  { value = "off", label = "Off" },
+  { value = "on", label = "On", env = { VICTORY_BVH_BUILDER = "1" } },
+]

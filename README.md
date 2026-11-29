@@ -254,6 +254,7 @@ VICTORY_D3D12_WARP = "1"
 | `workdir`, `run_workdir` | working folders |
 | `requires` | extra tools to find on PATH |
 | `fps_patterns`, `metrics`, `phases` | regexes that read numbers and phases in the game output (see *Performance*) |
+| `options` | a menu the launcher shows on the builder's page (see *Options*) |
 | `tags`, `order`, `description` | display in the launcher |
 
 Available placeholders:
@@ -268,6 +269,47 @@ Available placeholders:
 
 On your PC, **Commands and variables** lets you add local environment
 variables to a builder (e.g. `VICTORY_LOG=debug`) without editing the builder.
+
+### Options
+
+A builder can declare a menu (DLSS on or off, console, resolution, frame
+generation...). The launcher shows it on the builder's page, with an
+**Automatic** choice that follows the graphics card (detected, or picked in the
+menu's *Graphics card* list). A choice adds to the **run** only, so changing it
+never rebuilds.
+
+```toml
+[vars]
+run_flags = ""                      # options with `args` need this and "{run_flags...}" in `run`
+
+[[options]]
+id = "dlss"                         # lowercase letters, digits, _
+label = "DLSS"
+choices = [
+  { value = "off",     label = "Off",     args = "--dlss off" },
+  { value = "quality", label = "Quality", args = "--dlss quality", env = { VICTORY_DLSS = "1" } },
+]
+auto = [                            # first match wins; regular expression on the card's name
+  { gpu = "RTX", value = "quality" },
+  { gpu = ".*",  value = "off" },
+]
+
+[[options]]
+id = "framegen"
+label = "Frame generation"
+when = { dlss = ["quality"] }       # shown and applied only if an earlier option has one of these values
+default = "off"                     # a choice, or `auto` (the default: the rules, else the first choice)
+choices = [
+  { value = "off", label = "Off" },
+  { value = "x2",  label = "2x", args = "--framegen 2" },
+]
+```
+
+A choice can set `args` (appended to the `run_flags` variable), `env` (added to
+the game's environment) and `vars` (replaces variables of the builder, such as
+`console`). Every run is saved with the choices it used, and the statistics show
+them. From the terminal: `oedvi options nvidia dlss=off framegen=auto`
+(`--gpu rtx40` pretends another card).
 
 ## Performance
 
@@ -330,6 +372,7 @@ oedvi config --mode standalone|remote --server http://host:7878 --token … --ga
 oedvi builders                  oedvi git amd-diag pull|resync|fetch|status
 oedvi tools amd-diag [--install]
 oedvi build amd-diag [--force]  oedvi run amd-diag
+oedvi options nvidia [dlss=off …] [--gpu rtx40|detect]   # the builder's menu
 oedvi edit builders amd-diag [--put f.toml|--delete]
 # remote mode only:
 oedvi status [--files]          oedvi sync [--verify]

@@ -45,3 +45,14 @@ VICTORY_DATA_DIR = "{data_dir}"
 "4 Story 000" = 'file opened path="[A-Za-z]:.{1,4}pack.{1,4}story000\\'
 "5 Loading (first decoration bake)" = 'decoration bake.*bakes=1 '
 "6 In game (save loaded)" = 'committed local game save container=Player'
+
+[[options]]
+id = "console"
+label = "Console"
+description = "The console the game takes this PC for: Series X draws more and runs slower, Series S draws less and runs faster."
+default = "default"
+choices = [
+  { value = "default", label = "Builder's choice" },
+  { value = "series-x", label = "Series X", vars = { console = "series-x" } },
+  { value = "series-s", label = "Series S", vars = { console = "series-s" } },
+]

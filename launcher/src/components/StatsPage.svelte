@@ -130,7 +130,7 @@
             <input type="checkbox" checked={picked.includes(s.id)} onchange={() => toggle(s.id)} title={t("Compare (4 max)")} />
           </td>
           <td class="dim">{date(s.started_at)}</td>
-          <td>{name(s.builder)}</td>
+          <td>{name(s.builder)}{#if s.variant}<div class="dim small">{s.variant}</div>{/if}</td>
           <td class="mono">{s.commit.slice(0, 7) || "?"}</td>
           {#if who}<td>{s.machine}</td>{/if}
           <td class="dim gpu" title={gpuLine(s)}>{gpuLine(s) || "–"}</td>
@@ -164,7 +164,7 @@
       <section class="card detail">
         <div class="row">
           <h3>{name(s.builder)} <span class="mono dim">@{s.commit.slice(0, 7) || "?"}</span></h3>
-          <span class="dim small">{date(s.started_at)} · {dur(s.duration_secs)} · {s.machine || "?"} · launcher {s.launcher}</span>
+          <span class="dim small">{date(s.started_at)} · {dur(s.duration_secs)} · {s.machine || "?"} · launcher {s.launcher}{#if s.variant} · {s.variant}{/if}</span>
           <div class="spacer"></div>
           <button class="ghost sm" onclick={() => (selected = null)}>{t("Close")}</button>
         </div>

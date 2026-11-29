@@ -49,6 +49,10 @@ pub struct Session {
     /// The phases of the game, in order, each from its start.
     #[serde(default)]
     pub phases: Vec<Phase>,
+    /// The menu's choices of this run (`DLSS: Quality · Console: Series S`):
+    /// two runs of one builder with different choices are not comparable.
+    #[serde(default)]
+    pub variant: String,
 }
 
 /// A phase of the game (`menu`, `intro`…) and when it started.
@@ -370,6 +374,7 @@ mod tests {
             metrics: Default::default(),
             specs: None,
             phases: vec![],
+            variant: String::new(),
         }
     }
 

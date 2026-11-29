@@ -75,7 +75,7 @@ enum Command {
         #[command(subcommand)]
         action: SelectAction,
     },
-    /// Liste les builders.
+    /// Lists the builders.
     Builders,
     /// Git on the clone of a builder.
     Git {
@@ -86,18 +86,29 @@ enum Command {
     /// Tools a builder needs (git, Rust, Build Tools…).
     Tools {
         id: String,
-        /// Installe ceux qui manquent (winget, Windows).
+        /// Installs the missing ones (winget, Windows).
         #[arg(long)]
         install: bool,
     },
-    /// Compile un builder.
+    /// Builds a builder.
     Build {
         id: String,
         /// Rebuilds even if nothing changed.
         #[arg(long)]
         force: bool,
     },
-    /// Compile si besoin puis lance le jeu.
+    /// Shows or sets a builder's options (DLSS, console, frame generation...):
+    /// `oedvi options nvidia dlss=off framegen=auto`.
+    Options {
+        id: String,
+        /// `option=value`; `option=auto` goes back to the automatic choice.
+        set: Vec<String>,
+        /// Which kind of card to assume (`rtx50`, `rtx40`, `amd`...; `detect`
+        /// to detect it).
+        #[arg(long)]
+        gpu: Option<String>,
+    },
+    /// Builds if needed, then starts the game.
     Run {
         id: String,
         #[arg(long)]
@@ -503,6 +514,65 @@ async fn main() -> anyhow::Result<()> {
                 return Ok(());
             }
             builder::build(&p, &state, ctx.settings.auto_install_tools, sink(), &ctrl_c_token()).await?;
+        }
+
+        Command::Options { id, set, gpu } => {
+            let def = ctx.builder(&id).await?;
+            let mut settings = ctx.settings.clone();
+            if let Some(class) = gpu {
+                if class == "detect" {
+                    settings.gpu_override = None;
+                } else if oedvi_client::gpu::CLASSES.iter().any(|c| c.id == class) {
+                    settings.gpu_override = Some(class);
+                } else {
+                    let all: Vec<&str> = oedvi_client::gpu::CLASSES.iter().map(|c| c.id).collect();
+                    anyhow::bail!("unknown kind of card; one of: detect, {}", all.join(", "));
+                }
+            }
+            for item in &set {
+                let (opt, value) = item.split_once('=').context("expected option=value")?;
+                let def_opt =
+                    def.options.iter().find(|o| o.id == opt).with_context(|| format!("unknown option {opt:?}"))?;
+                let mine = settings.option_values.entry(id.clone()).or_default();
+                if value == "auto" {
+                    mine.remove(opt);
+                } else if def_opt.choices.iter().any(|c| c.value == value) {
+                    mine.insert(opt.to_string(), value.to_string());
+                } else {
+                    let all: Vec<&str> = def_opt.choices.iter().map(|c| c.value.as_str()).collect();
+                    anyhow::bail!("{opt}: unknown value {value:?}; one of: auto, {}", all.join(", "));
+                }
+            }
+            if settings.option_values.get(&id).is_some_and(|m| m.is_empty()) {
+                settings.option_values.remove(&id);
+            }
+            if !set.is_empty() || settings.gpu_override != ctx.settings.gpu_override {
+                settings.save(&ctx.path)?;
+            }
+            println!("card: {}", oedvi_client::gpu::effective(&settings));
+            let chosen = settings.option_values.get(&id).cloned().unwrap_or_default();
+            let (resolved, _) =
+                oedvi_common::builder::resolve_options(&def, &chosen, &oedvi_client::gpu::effective(&settings));
+            for (o, r) in def.options.iter().zip(&resolved) {
+                let label = o.choices.iter().find(|c| c.value == r.value).map_or("", |c| c.label.as_str());
+                let how = match r.source {
+                    oedvi_common::builder::ValueSource::Chosen => "chosen",
+                    oedvi_common::builder::ValueSource::Auto => "auto",
+                    oedvi_common::builder::ValueSource::Default => "default",
+                };
+                let values: Vec<&str> = o.choices.iter().map(|c| c.value.as_str()).collect();
+                println!(
+                    "{:<12} {:<14} {:<8} {}{}   [auto, {}]",
+                    o.id,
+                    r.value,
+                    how,
+                    label,
+                    if r.active { "" } else { "  (not applied)" },
+                    values.join(", ")
+                );
+            }
+            let p = builder::prepare(&def, &settings)?;
+            println!("run: {}", p.run.argv.join(" "));
         }
 
         Command::Run { id, no_build } => {

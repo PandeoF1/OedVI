@@ -6,6 +6,7 @@ pub mod api;
 pub mod backup;
 pub mod builder;
 pub mod git;
+pub mod gpu;
 pub mod local;
 pub mod metrics;
 pub mod monitor;

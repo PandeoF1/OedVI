@@ -36,6 +36,7 @@ export interface PerfSession {
   metrics?: Record<string, Metric>;
   specs?: Specs | null;
   phases?: Phase[];
+  variant?: string;
 }
 
 export interface Phase {
@@ -267,6 +268,33 @@ export interface BuilderDef {
   run: string[];
   run_workdir: string | null;
   requires: string[];
+  options: OptionDef[];
+}
+
+export interface OptionDef {
+  id: string;
+  label: string;
+  description: string | null;
+  default: string;
+  choices: { value: string; label: string }[];
+  auto: { gpu: string; value: string }[];
+  when: Record<string, string[]>;
+}
+
+export interface ResolvedOption {
+  id: string;
+  value: string;
+  source: "chosen" | "auto" | "default";
+  active: boolean;
+}
+
+export interface OptionsView {
+  gpu: string;
+  detected: string[];
+  gpu_override: string | null;
+  classes: { id: string; label: string; sample: string }[];
+  values: ResolvedOption[];
+  variant: string;
 }
 
 export interface BuilderLoadError {
@@ -378,6 +406,7 @@ export interface BuilderDetail {
   tools: ToolStatus[];
   task: TaskInfo | null;
   shared_with: string[];
+  options: OptionsView;
 }
 
 export interface LogLine {
@@ -432,6 +461,8 @@ export const api = {
   taskLogs: (id: string) => invoke<LogLine[]>("task_logs", { id }),
   clearLogs: (id: string) => invoke<void>("clear_logs", { id }),
   setBuilderEnv: (id: string, env: Record<string, string>) => invoke<void>("set_builder_env", { id, env }),
+  setOption: (id: string, option: string, value: string | null) => invoke<void>("set_option", { id, option, value }),
+  setGpu: (gpuClass: string | null) => invoke<void>("set_gpu", { class: gpuClass }),
   listIds: (kind: RawKind) => invoke<string[]>("list_ids", { kind }),
   readRaw: (kind: RawKind, id: string) => invoke<string | null>("read_raw", { kind, id }),
   checkRaw: (kind: RawKind, id: string, text: string) => invoke<BuilderList>("check_raw", { kind, id, text }),

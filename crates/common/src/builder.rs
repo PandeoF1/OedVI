@@ -80,6 +80,150 @@ pub struct BuilderDef {
     /// Extra programs that must be on PATH, beyond those of the stack.
     #[serde(default)]
     pub requires: Vec<String>,
+    /// Choices the launcher shows as a menu (DLSS on or off, resolution,
+    /// console...). What a choice adds goes into the run command only: the
+    /// build never depends on them.
+    #[serde(default)]
+    pub options: Vec<OptionDef>,
+}
+
+/// One menu entry of a builder.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct OptionDef {
+    /// Lowercase letters, digits and `_`.
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    /// A choice's value, or `auto` (the default): the first `auto` rule that
+    /// matches the graphics card, else the first choice.
+    #[serde(default = "auto_value")]
+    pub default: String,
+    pub choices: Vec<ChoiceDef>,
+    #[serde(default)]
+    pub auto: Vec<AutoRule>,
+    /// The option applies (and shows) only when each named earlier option has
+    /// one of the listed values.
+    #[serde(default)]
+    pub when: BTreeMap<String, Vec<String>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ChoiceDef {
+    pub value: String,
+    pub label: String,
+    /// Added to the `run_flags` variable, split on whitespace.
+    #[serde(default)]
+    pub args: String,
+    /// Added to the game's environment (placeholders allowed).
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    /// Replaces entries of the builder's `vars`.
+    #[serde(default)]
+    pub vars: BTreeMap<String, String>,
+}
+
+/// "On a card whose name matches `gpu` (a regular expression, case
+/// insensitive), choose `value`." The first match wins.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct AutoRule {
+    pub gpu: String,
+    pub value: String,
+}
+
+fn auto_value() -> String {
+    "auto".into()
+}
+
+/// Where an option's value comes from.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ValueSource {
+    /// The user picked it.
+    Chosen,
+    /// An `auto` rule matched the graphics card.
+    Auto,
+    /// The builder's `default`, or the first choice.
+    Default,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ResolvedOption {
+    pub id: String,
+    pub value: String,
+    pub source: ValueSource,
+    /// False when its `when` condition does not hold: it adds nothing.
+    pub active: bool,
+}
+
+/// What the active choices add to a run.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct OptionEffects {
+    pub args: Vec<String>,
+    pub env: BTreeMap<String, String>,
+    pub vars: BTreeMap<String, String>,
+}
+
+/// Values and effects of a builder's options. `chosen` maps an option id to
+/// the value the user picked (anything unknown is ignored), `gpu` is the name
+/// of the graphics card the `auto` rules look at.
+pub fn resolve_options(
+    def: &BuilderDef,
+    chosen: &BTreeMap<String, String>,
+    gpu: &str,
+) -> (Vec<ResolvedOption>, OptionEffects) {
+    let mut out: Vec<ResolvedOption> = Vec::new();
+    let mut fx = OptionEffects::default();
+    for opt in &def.options {
+        let valid = |v: &str| opt.choices.iter().any(|c| c.value == v);
+        let active = opt
+            .when
+            .iter()
+            .all(|(id, values)| out.iter().any(|r| &r.id == id && r.active && values.contains(&r.value)));
+        let auto_pick = || {
+            opt.auto
+                .iter()
+                .find(|r| {
+                    valid(&r.value)
+                        && regex::RegexBuilder::new(&r.gpu)
+                            .case_insensitive(true)
+                            .build()
+                            .is_ok_and(|re| re.is_match(gpu))
+                })
+                .map(|r| r.value.clone())
+        };
+        let (value, source) = match chosen.get(&opt.id).filter(|v| valid(v)) {
+            Some(v) => (v.clone(), ValueSource::Chosen),
+            None if opt.default != "auto" && valid(&opt.default) => (opt.default.clone(), ValueSource::Default),
+            None => match auto_pick() {
+                Some(v) => (v, ValueSource::Auto),
+                None => (opt.choices.first().map(|c| c.value.clone()).unwrap_or_default(), ValueSource::Default),
+            },
+        };
+        if active && let Some(c) = opt.choices.iter().find(|c| c.value == value) {
+            fx.args.extend(c.args.split_whitespace().map(str::to_string));
+            fx.env.extend(c.env.clone());
+            fx.vars.extend(c.vars.clone());
+        }
+        out.push(ResolvedOption { id: opt.id.clone(), value, source, active });
+    }
+    (out, fx)
+}
+
+fn is_option_id(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 24
+        && s.starts_with(|c: char| c.is_ascii_lowercase())
+        && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
+fn is_choice_value(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 24
+        && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-' || c == '.')
 }
 
 fn default_stack() -> String {
@@ -93,6 +237,82 @@ fn default_ref() -> String {
 impl BuilderDef {
     pub fn checkout_key(&self) -> &str {
         self.checkout.as_deref().unwrap_or(&self.id)
+    }
+
+    fn validate_options(&self) -> Result<(), String> {
+        if self.options.len() > 24 {
+            return Err("more than 24 `options`".into());
+        }
+        let uses_flags = self.options.iter().flat_map(|o| &o.choices).any(|c| !c.args.trim().is_empty());
+        if uses_flags && (!self.vars.contains_key("run_flags") || !self.run.iter().any(|a| a == "{run_flags...}")) {
+            return Err("`options` with `args` need a `run_flags` var and `{run_flags...}` in `run`".into());
+        }
+        let mut seen: Vec<&OptionDef> = Vec::new();
+        for opt in &self.options {
+            let at = |m: &str| format!("`options` {:?}: {m}", opt.id);
+            if !is_option_id(&opt.id) {
+                return Err(format!("`options` id {:?}: lowercase letters, digits and _ only (24 at most)", opt.id));
+            }
+            if seen.iter().any(|o| o.id == opt.id) {
+                return Err(at("declared twice"));
+            }
+            if opt.label.trim().is_empty() || opt.label.len() > 60 {
+                return Err(at("`label` is empty or too long"));
+            }
+            if !(2..=12).contains(&opt.choices.len()) {
+                return Err(at("needs 2 to 12 `choices`"));
+            }
+            let mut values = BTreeSet::new();
+            for c in &opt.choices {
+                if !is_choice_value(&c.value) || c.value == "auto" {
+                    return Err(at(&format!(
+                        "choice value {:?}: lowercase letters, digits, - . _ (not `auto`)",
+                        c.value
+                    )));
+                }
+                if !values.insert(c.value.as_str()) {
+                    return Err(at(&format!("choice {:?} declared twice", c.value)));
+                }
+                if c.label.trim().is_empty() || c.label.len() > 60 {
+                    return Err(at(&format!("choice {:?}: `label` is empty or too long", c.value)));
+                }
+                if c.args.len() > 300 || c.args.chars().any(char::is_control) {
+                    return Err(at(&format!("choice {:?}: `args` is too long or has control characters", c.value)));
+                }
+                for k in c.env.keys() {
+                    if k.is_empty() || k.contains(['=', '\0']) {
+                        return Err(at(&format!("choice {:?}: bad environment name {k:?}", c.value)));
+                    }
+                }
+                for k in c.vars.keys() {
+                    if !self.vars.contains_key(k) {
+                        return Err(at(&format!(
+                            "choice {:?}: `vars` {k:?} is not a variable of the builder",
+                            c.value
+                        )));
+                    }
+                }
+            }
+            if opt.default != "auto" && !values.contains(opt.default.as_str()) {
+                return Err(at("`default` is neither `auto` nor a choice"));
+            }
+            for r in &opt.auto {
+                regex::Regex::new(&r.gpu).map_err(|e| at(&format!("`auto` {:?}: {e}", r.gpu)))?;
+                if !values.contains(r.value.as_str()) {
+                    return Err(at(&format!("`auto` names {:?}, which is not a choice", r.value)));
+                }
+            }
+            for (other, allowed) in &opt.when {
+                let Some(prev) = seen.iter().find(|o| &o.id == other) else {
+                    return Err(at(&format!("`when` names {other:?}, which is not declared before it")));
+                };
+                if allowed.is_empty() || allowed.iter().any(|v| !prev.choices.iter().any(|c| &c.value == v)) {
+                    return Err(at(&format!("`when` {other:?} lists a value that is not one of its choices")));
+                }
+            }
+            seen.push(opt);
+        }
+        Ok(())
     }
 
     fn validate(&self) -> Result<(), String> {
@@ -145,6 +365,7 @@ impl BuilderDef {
             }
             regex::Regex::new(p).map_err(|e| format!("`phases.{name}` {p:?}: {e}"))?;
         }
+        self.validate_options()?;
         // Every placeholder must be known.
         let known: BTreeSet<&str> = BUILTIN_VARS.iter().copied().chain(self.vars.keys().map(String::as_str)).collect();
         let strings = self
@@ -156,6 +377,12 @@ impl BuilderDef {
             .chain(self.env.values())
             .chain(self.build_env.values())
             .chain(self.run_env.values())
+            .chain(
+                self.options
+                    .iter()
+                    .flat_map(|o| &o.choices)
+                    .flat_map(|c| std::iter::once(&c.args).chain(c.env.values()).chain(c.vars.values())),
+            )
             .chain(self.run_workdir.iter());
         for s in strings {
             for name in referenced_vars(s)? {
@@ -481,6 +708,101 @@ VICTORY_HAIR = "1"
         assert_eq!(substitute("a{{b}}", &BTreeMap::new()).unwrap(), "a{b}");
         assert!(substitute("a}", &BTreeMap::new()).is_err());
         assert!(substitute("{a", &BTreeMap::new()).is_err());
+    }
+
+    const WITH_OPTIONS: &str = r#"
+name = "Opt"
+repo = "https://example.com/r.git"
+run = ["{repo_dir}/v", "play", "{run_flags...}"]
+[vars]
+run_flags = "--base"
+console = "series-x"
+
+[[options]]
+id = "dlss"
+label = "DLSS"
+choices = [
+  { value = "off", label = "Off", args = "--dlss off" },
+  { value = "quality", label = "Quality", args = "--dlss quality", env = { VICTORY_DLSS = "1" } },
+]
+auto = [{ gpu = "RTX\\s?[2-5]0\\d0", value = "quality" }]
+
+[[options]]
+id = "framegen"
+label = "Frame generation"
+when = { dlss = ["quality"] }
+default = "x2"
+choices = [
+  { value = "none", label = "None" },
+  { value = "x2", label = "2x", args = "--framegen 2" },
+]
+
+[[options]]
+id = "console"
+label = "Console"
+choices = [
+  { value = "x", label = "Series X", vars = { console = "series-x" } },
+  { value = "s", label = "Series S", args = "--series-s", vars = { console = "series-s" } },
+]
+"#;
+
+    fn with_options() -> BuilderDef {
+        resolve_one("opt", WITH_OPTIONS, &BTreeMap::new(), &BTreeMap::new()).unwrap()
+    }
+
+    #[test]
+    fn options_follow_the_card_then_the_choice() {
+        let def = with_options();
+        let (r, fx) = resolve_options(&def, &BTreeMap::new(), "NVIDIA GeForce RTX 4070 SUPER");
+        assert_eq!(r[0].value, "quality");
+        assert_eq!(r[0].source, ValueSource::Auto);
+        assert!(r[1].active && r[1].value == "x2" && r[1].source == ValueSource::Default);
+        assert_eq!(fx.args, ["--dlss", "quality", "--framegen", "2"]);
+        assert_eq!(fx.env["VICTORY_DLSS"], "1");
+
+        // Another card: no rule matches, the first choice is taken.
+        let (r, fx) = resolve_options(&def, &BTreeMap::new(), "AMD Radeon RX 7900 XTX");
+        assert_eq!((r[0].value.as_str(), r[0].source), ("off", ValueSource::Default));
+        // Frame generation only applies with DLSS on.
+        assert!(!r[1].active);
+        assert_eq!(fx.args, ["--dlss", "off"]);
+
+        // A pick beats the rules; a value that is not a choice is ignored.
+        let (r, _) = resolve_options(&def, &map(&[("dlss", "off")]), "NVIDIA GeForce RTX 4070");
+        assert_eq!((r[0].value.as_str(), r[0].source), ("off", ValueSource::Chosen));
+        let (r, _) = resolve_options(&def, &map(&[("dlss", "nonsense")]), "NVIDIA GeForce RTX 4070");
+        assert_eq!(r[0].source, ValueSource::Auto);
+    }
+
+    #[test]
+    fn a_choice_can_replace_a_variable() {
+        let def = with_options();
+        let (_, fx) = resolve_options(&def, &map(&[("console", "s")]), "");
+        assert_eq!(fx.vars["console"], "series-s");
+        assert!(fx.args.contains(&"--series-s".to_string()));
+    }
+
+    #[test]
+    fn bad_options_are_refused() {
+        let bad = |extra: &str| {
+            let text = WITH_OPTIONS
+                .replace("[[options]]\nid = \"console\"", &format!("{extra}\n[[options]]\nid = \"console\""));
+            resolve_one("opt", &text, &BTreeMap::new(), &BTreeMap::new()).unwrap_err()
+        };
+        assert!(bad("[[options]]\nid = \"dlss\"\nlabel = \"x\"\nchoices = [{ value = \"a\", label = \"A\" }, { value = \"b\", label = \"B\" }]").contains("twice"));
+        assert!(bad("[[options]]\nid = \"Bad\"\nlabel = \"x\"\nchoices = []").contains("lowercase"));
+        assert!(
+            bad("[[options]]\nid = \"one\"\nlabel = \"x\"\nchoices = [{ value = \"a\", label = \"A\" }]")
+                .contains("2 to 12")
+        );
+        assert!(bad("[[options]]\nid = \"a\"\nlabel = \"x\"\nchoices = [{ value = \"auto\", label = \"A\" }, { value = \"b\", label = \"B\" }]").contains("auto"));
+        assert!(bad("[[options]]\nid = \"a\"\nlabel = \"x\"\ndefault = \"zz\"\nchoices = [{ value = \"a\", label = \"A\" }, { value = \"b\", label = \"B\" }]").contains("default"));
+        assert!(bad("[[options]]\nid = \"a\"\nlabel = \"x\"\nauto = [{ gpu = \"(\", value = \"a\" }]\nchoices = [{ value = \"a\", label = \"A\" }, { value = \"b\", label = \"B\" }]").contains("auto"));
+        assert!(bad("[[options]]\nid = \"a\"\nlabel = \"x\"\nwhen = { later = [\"a\"] }\nchoices = [{ value = \"a\", label = \"A\" }, { value = \"b\", label = \"B\" }]").contains("before"));
+        assert!(bad("[[options]]\nid = \"a\"\nlabel = \"x\"\nchoices = [{ value = \"a\", label = \"A\", vars = { nope = \"1\" } }, { value = \"b\", label = \"B\" }]").contains("variable"));
+        // Arguments need the `run_flags` plumbing.
+        let no_flags = WITH_OPTIONS.replace(", \"{run_flags...}\"", "");
+        assert!(resolve_one("opt", &no_flags, &BTreeMap::new(), &BTreeMap::new()).unwrap_err().contains("run_flags"));
     }
 
     /// The builders and templates we ship must resolve.

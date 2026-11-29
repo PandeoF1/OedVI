@@ -1,7 +1,9 @@
-# Vice-Tay, Series S profile (the one the author measured: about 21 fps median
-# on an RTX 4090), the title's own upscaling, no DLSS.
+# Vice-Tay, the author's Series S profile (about 21 fps median on an RTX 4090
+# without DLSS; 22.4 rendered and 44.9 shown with DLSS Quality and frame
+# generation). The Options menu picks DLSS, frame generation, the machine
+# profile and ray tracing, by graphics card.
 extends = "victory-vicetay"
-name = "Vice-Tay · Series S"
-description = "TaynanGT/Vice-Tay pinned to a reviewed commit, Series S, diagnostics panel."
-tags = ["victory", "vicetay", "diag", "series-s"]
+name = "Vice-Tay"
+description = "TaynanGT/Vice-Tay pinned to a reviewed commit. Options: console, machine, DLSS, frame generation, ray tracing."
+tags = ["victory", "vicetay", "diag", "dlss", "frame-generation"]
 order = 90

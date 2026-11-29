@@ -1,15 +1,5 @@
-# VIctory-Neo, Series S profile (the author's 39 fps), without DLSS.
 extends = "victory-neo"
-name = "Neo · Series S"
-description = "VIctory-Neo, Series S, the title's own upscaling (no DLSS)."
-tags = ["victory", "neo", "series-s"]
+name = "Neo"
+description = "KyleS98/VIctory-Neo (reviewed commit). Options: console, DLSS, DLSS or FSR 3 frame generation, frame cap."
+tags = ["victory", "neo", "dlss"]
 order = 94
-
-build = [
-  ["cargo", "build", "--locked", "--profile", "{profile}", "-p", "victory", "{cargo_flags...}"],
-]
-
-[vars]
-run_flags = "--series-s --dlss off"
-
-[env]

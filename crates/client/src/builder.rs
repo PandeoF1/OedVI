@@ -73,7 +73,22 @@ pub fn prepare(def: &BuilderDef, settings: &Settings) -> anyhow::Result<Prepared
     .into_iter()
     .map(|(k, v)| (k.to_string(), v))
     .collect();
-    let vars = resolve_vars(&builtins, &def.vars).map_err(|e| anyhow!(e))?;
+    // The menu's choices: flags and variables for the command, environment
+    // for the run. Only the run changes, so the build recipe stays the same.
+    let chosen = settings.option_values.get(&def.id).cloned().unwrap_or_default();
+    let (_, effects) = oedvi_common::builder::resolve_options(def, &chosen, &crate::gpu::effective(settings));
+    let mut def_vars = def.vars.clone();
+    def_vars.extend(effects.vars.clone());
+    if !effects.args.is_empty() {
+        let flags = def_vars.entry("run_flags".into()).or_default();
+        for a in &effects.args {
+            if !flags.is_empty() {
+                flags.push(' ');
+            }
+            flags.push_str(a);
+        }
+    }
+    let vars = resolve_vars(&builtins, &def_vars).map_err(|e| anyhow!(e))?;
     let sub_env = |m: &BTreeMap<String, String>| -> anyhow::Result<BTreeMap<String, String>> {
         m.iter().map(|(k, v)| Ok((k.clone(), substitute(v, &vars).map_err(|e| anyhow!(e))?))).collect()
     };
@@ -82,6 +97,7 @@ pub fn prepare(def: &BuilderDef, settings: &Settings) -> anyhow::Result<Prepared
     build_env.extend(sub_env(&def.build_env)?);
     let mut run_env = common;
     run_env.extend(sub_env(&def.run_env)?);
+    run_env.extend(sub_env(&effects.env)?);
     if let Some(local) = settings.builder_env.get(&def.id) {
         run_env.extend(local.clone());
     }
@@ -111,6 +127,23 @@ pub fn prepare(def: &BuilderDef, settings: &Settings) -> anyhow::Result<Prepared
 
     std::fs::create_dir_all(&cache_dir)?;
     Ok(Prepared { def: def.clone(), checkout_dir: checkout, work_dir, build_steps, run, recipe })
+}
+
+/// The menu's active choices in words, `DLSS: Quality · Console: Series S`,
+/// kept with each run so that runs with different choices are told apart.
+pub fn variant(def: &BuilderDef, settings: &Settings) -> String {
+    let chosen = settings.option_values.get(&def.id).cloned().unwrap_or_default();
+    let (resolved, _) = oedvi_common::builder::resolve_options(def, &chosen, &crate::gpu::effective(settings));
+    def.options
+        .iter()
+        .zip(&resolved)
+        .filter(|(_, r)| r.active)
+        .filter_map(|(o, r)| {
+            let c = o.choices.iter().find(|c| c.value == r.value)?;
+            Some(format!("{}: {}", o.label, c.label))
+        })
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -234,4 +267,51 @@ pub async fn ensure_git(
     only_git.stack = "custom".into();
     only_git.requires.clear();
     ensure_tools(&only_git, install, sink, cancel).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TEXT: &str = r#"
+name = "Opt"
+repo = "https://example.com/r.git"
+run = ["{repo_dir}/v", "play", "{run_flags...}"]
+[vars]
+run_flags = "--base"
+[run_env]
+FROM_BUILDER = "1"
+
+[[options]]
+id = "dlss"
+label = "DLSS"
+choices = [
+  { value = "off", label = "Off", args = "--dlss off" },
+  { value = "quality", label = "Quality", args = "--dlss quality", env = { VICTORY_DLSS = "1" } },
+]
+"#;
+
+    fn settings_in(dir: &Path) -> Settings {
+        Settings { root_dir: dir.to_path_buf(), ..Settings::default() }
+    }
+
+    #[test]
+    fn the_menu_changes_the_run_but_not_the_recipe() {
+        let dir = tempfile::tempdir().unwrap();
+        let def = oedvi_common::builder::resolve_one("opt", TEXT, &BTreeMap::new(), &BTreeMap::new()).unwrap();
+        let mut settings = settings_in(dir.path());
+
+        let first = prepare(&def, &settings).unwrap();
+        assert_eq!(&first.run.argv[1..], ["play", "--base", "--dlss", "off"]);
+        assert!(!first.run.env.contains_key("VICTORY_DLSS"));
+
+        settings.option_values.insert("opt".into(), [("dlss".to_string(), "quality".to_string())].into());
+        let second = prepare(&def, &settings).unwrap();
+        assert_eq!(&second.run.argv[1..], ["play", "--base", "--dlss", "quality"]);
+        assert_eq!(second.run.env["VICTORY_DLSS"], "1");
+        assert_eq!(second.run.env["FROM_BUILDER"], "1");
+        // The build is not redone because a run option changed.
+        assert_eq!(first.recipe, second.recipe);
+        assert_eq!(variant(&def, &settings), "DLSS: Quality");
+    }
 }

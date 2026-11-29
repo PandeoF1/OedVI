@@ -594,6 +594,34 @@ struct BuilderDetail {
     tools: Vec<oedvi_client::prereq::ToolStatus>,
     task: Option<tasks::TaskInfo>,
     shared_with: Vec<String>,
+    options: OptionsView,
+}
+
+/// The builder's menu: what each option is set to and why.
+#[derive(Serialize)]
+struct OptionsView {
+    /// The card the automatic choices look at.
+    gpu: String,
+    detected: Vec<String>,
+    gpu_override: Option<String>,
+    classes: Vec<&'static oedvi_client::gpu::GpuClass>,
+    values: Vec<oedvi_common::builder::ResolvedOption>,
+    /// The choices in words, as kept with each run.
+    variant: String,
+}
+
+fn options_view(def: &BuilderDef, settings: &oedvi_client::settings::Settings) -> OptionsView {
+    let chosen = settings.option_values.get(&def.id).cloned().unwrap_or_default();
+    let gpu = oedvi_client::gpu::effective(settings);
+    let (values, _) = oedvi_common::builder::resolve_options(def, &chosen, &gpu);
+    OptionsView {
+        gpu,
+        detected: oedvi_client::gpu::detected().to_vec(),
+        gpu_override: settings.gpu_override.clone(),
+        classes: oedvi_client::gpu::CLASSES.iter().collect(),
+        values,
+        variant: builder::variant(def, settings),
+    }
 }
 
 #[tauri::command]
@@ -628,7 +656,18 @@ async fn builder_detail(state: State<'_, AppState>, id: String) -> CmdResult<Bui
         let def = def.clone();
         tokio::task::spawn_blocking(move || oedvi_client::prereq::check(&def)).await.map_err(err)?
     };
-    Ok(BuilderDetail { tools, task: state.tasks.current(&id), def, prepared, prepare_error, git, build, shared_with })
+    let options = options_view(&def, &settings);
+    Ok(BuilderDetail {
+        tools,
+        task: state.tasks.current(&id),
+        def,
+        prepared,
+        prepare_error,
+        git,
+        build,
+        shared_with,
+        options,
+    })
 }
 
 /// Saves the run, and sends it to the server unless the player opted out.
@@ -648,6 +687,9 @@ async fn record_session(
         return;
     };
     let mut session = session;
+    if let Ok(def) = state.builder(builder) {
+        session.variant = builder::variant(&def, &settings);
+    }
     session.specs = Some(state.specs.get_or_init(oedvi_client::monitor::specs).await.clone());
     if session.samples == 0 {
         sink(
@@ -884,6 +926,45 @@ fn set_builder_env(
     Ok(())
 }
 
+/// Picks a value of a builder's option; `None` goes back to the automatic one.
+#[tauri::command]
+fn set_option(state: State<AppState>, id: String, option: String, value: Option<String>) -> CmdResult<()> {
+    let def = state.builder(&id)?;
+    let known = def.options.iter().find(|o| o.id == option).ok_or("unknown option")?;
+    if let Some(v) = &value
+        && !known.choices.iter().any(|c| &c.value == v)
+    {
+        return Err("unknown choice".into());
+    }
+    let mut s = state.settings();
+    let mine = s.option_values.entry(id.clone()).or_default();
+    match value {
+        Some(v) => drop(mine.insert(option, v)),
+        None => drop(mine.remove(&option)),
+    }
+    if mine.is_empty() {
+        s.option_values.remove(&id);
+    }
+    s.save(&state.settings_path).map_err(anyerr)?;
+    *state.settings.write().unwrap() = s;
+    Ok(())
+}
+
+/// Tells which kind of graphics card this PC has (`None`: detect it).
+#[tauri::command]
+fn set_gpu(state: State<AppState>, class: Option<String>) -> CmdResult<()> {
+    if let Some(c) = &class
+        && !oedvi_client::gpu::CLASSES.iter().any(|k| k.id == c)
+    {
+        return Err("unknown kind of card".into());
+    }
+    let mut s = state.settings();
+    s.gpu_override = class;
+    s.save(&state.settings_path).map_err(anyerr)?;
+    *state.settings.write().unwrap() = s;
+    Ok(())
+}
+
 // ------------------------------------------------------- editing on server
 
 #[tauri::command]
@@ -941,6 +1022,7 @@ async fn delete_raw(state: State<'_, AppState>, kind: String, id: String) -> Cmd
 // -------------------------------------------------------------------- app
 
 pub fn run() {
+    oedvi_client::gpu::warm_up();
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_env("OEDVI_LOG").unwrap_or_else(|_| "info".into()))
         .init();
@@ -1002,6 +1084,8 @@ pub fn run() {
             task_logs,
             clear_logs,
             set_builder_env,
+            set_option,
+            set_gpu,
             list_ids,
             read_raw,
             check_raw,

@@ -1,10 +1,8 @@
-# The NVIDIA fork, Series X profile at 2560x1440, the title's own upscaling
-# (no DLSS). For DLSS see "NVIDIA · DLSS Quality + frame generation".
+# The NVIDIA fork, started with its own `victory play`. Everything that used to
+# be a separate builder (Series S, DLSS Quality, DLSS Performance, frame
+# generation) is a choice of the Options menu now: see the template.
 extends = "victory-nvidia"
-name = "NVIDIA · Series X 1440p"
-description = "trustno1-coder/VIctory-NVIDIA, main branch, foxhound settings."
-tags = ["victory", "nvidia", "release", "series-x"]
+name = "NVIDIA"
+description = "trustno1-coder/VIctory-NVIDIA, main branch. Options: console, DLSS, frame generation, frame cap."
+tags = ["victory", "nvidia", "dlss"]
 order = 60
-
-[vars]
-run_flags = "--res 1440 --dlss off"

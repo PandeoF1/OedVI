@@ -40,6 +40,12 @@ pub struct Settings {
     pub auto_install_tools: bool,
     /// Extra environment per builder id, applied when the game runs.
     pub builder_env: BTreeMap<String, BTreeMap<String, String>>,
+    /// The options picked in each builder's menu: builder id → option id →
+    /// value. An option not listed follows the builder's automatic choice.
+    pub option_values: BTreeMap<String, BTreeMap<String, String>>,
+    /// The kind of graphics card, when the detection is wrong (an id of
+    /// `gpu::CLASSES`). None: detected.
+    pub gpu_override: Option<String>,
     /// The branch, tag or commit chosen on this PC for a repository, by
     /// checkout name. It replaces the `ref` of every builder of that clone.
     pub ref_overrides: BTreeMap<String, String>,
@@ -73,6 +79,8 @@ impl Default for Settings {
             delete_extra: true,
             auto_install_tools: true,
             builder_env: BTreeMap::new(),
+            option_values: BTreeMap::new(),
+            gpu_override: None,
             ref_overrides: BTreeMap::new(),
             machine_name: default_machine_name(),
             share_stats: true,

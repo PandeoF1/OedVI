@@ -8,6 +8,7 @@
   import Icon from "./Icon.svelte";
   import LiveCharts from "./LiveCharts.svelte";
   import LogView from "./LogView.svelte";
+  import OptionsCard from "./OptionsCard.svelte";
   import { pointsOf } from "../lib/live.svelte";
 
   let { id }: { id: string } = $props();
@@ -218,6 +219,10 @@
         {/if}
       </section>
     </div>
+
+    {#if d.def.options.length}
+      <OptionsCard {d} {id} changed={load} />
+    {/if}
 
     <section class="card">
       <button class="ghost toggle" onclick={() => (showCmds = !showCmds)}>
