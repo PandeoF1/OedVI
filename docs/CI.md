@@ -5,9 +5,12 @@ Two workflows in `.github/workflows/`:
 - **CI** (`ci.yml`): on every push and pull request. Format, clippy, tests,
   frontend type check and translation check, the server and CLI binaries, the
   Docker image, and an unsigned Windows installer as an artifact.
-- **Release** (`release.yml`): on a tag `vX.Y.Z`. Builds the signed Windows
-  installer, writes `latest.json` for the in-app updater, builds the Linux
-  server and CLI, and publishes a GitHub release with all of it.
+- **Release** (`release.yml`): on a tag `vX.Y.Z` (or a release created on
+  GitHub, which pushes one). Builds the Windows installer, the portable
+  launcher and the Windows CLI, the Linux server and CLI, and attaches all of
+  it, with `SHA256SUMS.txt`, to the GitHub release. It works with nothing
+  configured and has no server address baked in; the signing secrets below are
+  optional and only turn on the in-app updater.
 
 ## Runners
 
@@ -36,7 +39,12 @@ self-hosted runner*. It needs, once:
 The cross-built installer is not Authenticode-signed (Windows SmartScreen may
 warn); updates are still verified by the launcher with the minisign key below.
 
-## Secrets for a release
+## Secrets for a release (optional)
+
+Without them the release still publishes everything, but the installer is not
+signed and launchers do not update themselves: download the new installer
+from the release instead. With them, the installer is signed, `latest.json` is
+published and standalone launchers update from this repository's releases.
 
 Repository secrets (Settings → Secrets and variables → Actions → Secrets):
 
@@ -68,5 +76,9 @@ key compiled into the launcher.
 1. Bump `version` in `Cargo.toml` (workspace),
    `launcher/src-tauri/tauri.conf.json` and `launcher/package.json` (and
    `package-lock.json`).
-2. Commit, then `git tag vX.Y.Z && git push --tags`.
-3. The release appears in the Releases page when the workflow ends.
+2. Commit, then `git tag vX.Y.Z && git push --tags` (or create the release on
+   GitHub with a new tag). The workflow stops with a clear error if the tag
+   and `tauri.conf.json` disagree.
+3. The release appears in the Releases page when the workflow ends, with
+   `OedVI_X.Y.Z_x64-setup.exe`, `OedVI-portable-x64.exe`,
+   `oedvi-windows-x64.zip`, `oedvi-linux-x64.tar.gz` and `SHA256SUMS.txt`.

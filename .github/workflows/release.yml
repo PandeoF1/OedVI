@@ -1,8 +1,17 @@
 name: Release
 
-# Push a tag `vX.Y.Z` (the version in launcher/src-tauri/tauri.conf.json) to
-# publish a GitHub release with the signed Windows installer, the files the
-# in-app updater reads (latest.json) and the Linux server and CLI binaries.
+# Push a tag `vX.Y.Z` (or create a release on GitHub, which pushes one) and
+# this builds everything and attaches it to the GitHub release, with nothing
+# to configure first and no server address baked into the programs:
+#   OedVI_X.Y.Z_x64-setup.exe   the launcher's installer
+#   OedVI-portable-x64.exe      the launcher alone, nothing to install
+#   oedvi-windows-x64.zip       the command-line tool (oedvi.exe)
+#   oedvi-linux-x64.tar.gz      the server and the command-line tool for Linux
+#   SHA256SUMS.txt
+# With the signing secrets of docs/CI.md the installer is also signed and the
+# launchers can update themselves from this release (latest.json); without
+# them the installer is unsigned and updates are off. The tag must match the
+# version in launcher/src-tauri/tauri.conf.json.
 on:
   push:
     tags: ["v*"]
@@ -17,42 +26,67 @@ env:
 # Runner variables: see ci.yml and docs/CI.md.
 jobs:
   launcher:
-    name: Signed Windows installer (built on Linux)
+    name: Windows launcher and CLI (built on Linux)
     runs-on: ${{ fromJSON(vars.RUNNER_LINUX || '["self-hosted","linux"]') }}
     env:
-      # Repository secrets (docs/CI.md). The key is yours: generate it with
-      # `npx tauri signer generate`. Without it the release cannot be built,
-      # since an unsigned installer could not be installed by the updater.
+      # Optional repository secrets (docs/CI.md). The key is yours: generate
+      # it with `npx tauri signer generate`.
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       OEDVI_UPDATER_PUBKEY: ${{ secrets.OEDVI_UPDATER_PUBKEY }}
-      # Standalone launchers look for updates here.
-      OEDVI_UPDATE_URL: https://github.com/${{ github.repository }}/releases/latest/download/latest.json
+      BUNDLE: target/x86_64-pc-windows-msvc/release/bundle/nsis
     steps:
       - uses: actions/checkout@v5
-      - name: Check the signing secrets
+      - name: The tag matches the version
+        if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
-          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ] || [ -z "$OEDVI_UPDATER_PUBKEY" ]; then
-            echo "::error::Set the TAURI_SIGNING_PRIVATE_KEY and OEDVI_UPDATER_PUBKEY secrets (see docs/CI.md)."
+          want="${GITHUB_REF_NAME#v}"
+          have=$(node -p "require('./launcher/src-tauri/tauri.conf.json').version")
+          if [ "$want" != "$have" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME but tauri.conf.json says $have: bump the version, then tag again."
             exit 1
           fi
-      - name: Release config
+      - name: Signed or unsigned
+        shell: bash
+        run: |
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && [ -n "$OEDVI_UPDATER_PUBKEY" ]; then
+            echo "SIGNED=1" >> "$GITHUB_ENV"
+            # Standalone launchers look for updates in this repository's releases.
+            echo "OEDVI_UPDATE_URL=https://github.com/${{ github.repository }}/releases/latest/download/latest.json" >> "$GITHUB_ENV"
+          else
+            echo "::notice::No signing secrets: the installer is not signed and the launcher does not update itself (see docs/CI.md)."
+          fi
+      - name: Release config (signing key)
+        if: ${{ env.SIGNED == '1' }}
         working-directory: launcher
         run: node scripts/release-config.mjs
       - uses: ./.github/actions/windows-build
         with:
-          config: src-tauri/tauri.release.local.conf.json
-      - name: Write latest.json
+          config: ${{ env.SIGNED == '1' && 'src-tauri/tauri.release.local.conf.json' || '' }}
+      - name: Command-line tool for Windows
         shell: bash
-        run: node launcher/scripts/make-latest-json.mjs target/x86_64-pc-windows-msvc/release/bundle/nsis "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}"
+        env:
+          XWIN_ACCEPT_LICENSE: "1"
+        run: cargo xwin build --release --locked --target x86_64-pc-windows-msvc -p oedvi-cli
+      - name: Collect
+        shell: bash
+        run: |
+          mkdir -p out
+          cp "$BUNDLE"/*_x64-setup.exe out/
+          cp target/x86_64-pc-windows-msvc/release/oedvi-launcher.exe out/OedVI-portable-x64.exe
+          (cd target/x86_64-pc-windows-msvc/release && zip -q "$GITHUB_WORKSPACE/out/oedvi-windows-x64.zip" oedvi.exe)
+          if [ "$SIGNED" = 1 ]; then
+            cp "$BUNDLE"/*_x64-setup.exe.sig out/
+            node launcher/scripts/make-latest-json.mjs "$BUNDLE" "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}"
+            cp "$BUNDLE/latest.json" out/
+          fi
+          ls -l out
       - uses: actions/upload-artifact@v4
         with:
           name: launcher
-          path: |
-            target/x86_64-pc-windows-msvc/release/bundle/nsis/*_x64-setup.exe
-            target/x86_64-pc-windows-msvc/release/bundle/nsis/*_x64-setup.exe.sig
-            target/x86_64-pc-windows-msvc/release/bundle/nsis/latest.json
+          path: out/*
+          if-no-files-found: error
 
   server:
     name: Server and CLI (Linux)
@@ -81,6 +115,8 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - name: Checksums
+        run: cd dist && sha256sum * > SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/v')
         with:
