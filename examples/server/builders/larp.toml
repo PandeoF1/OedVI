@@ -1,0 +1,9 @@
+# larpcity/larp pinned to a commit read in advance. Options: console,
+# upscaling (DLSS / FSR) and its quality, output resolution, controls.
+# The NVIDIA shader heap (`larp nv-profile --mb 2048`, as administrator, once)
+# prevents the 0x887A0005 crash on GeForce cards: see the repository's docs.
+extends = "larp-engine"
+name = "Larp"
+description = "larpcity/larp pinned to a reviewed commit. Options: console, DLSS / FSR, resolution, controls."
+tags = ["larp", "dlss", "fsr"]
+order = 95

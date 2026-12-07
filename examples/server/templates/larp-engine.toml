@@ -1,0 +1,121 @@
+# larpcity/larp: a fork of VIctory's compatibility layer (GPL-3.0-or-later),
+# its own binary `larp` (not `victory`), run by `larp run <exe> --execute`.
+# Base of the "Larp" builder.
+#
+# Read in advance, at the pinned commit: the build scripts only write shaders
+# (compiled with dxc from the Windows SDK) and the locale table; every
+# dependency comes from crates.io (Cargo.lock, no git dependency); the title
+# gets no network (loopback only); the only process the binary starts is
+# itself (restart / relaunch). The repository's .bat launchers are not used.
+#
+# Needs dxc.exe of the Windows 10/11 SDK, which the Build Tools install: the
+# launcher installs the missing ones by itself.
+#
+# The files DLSS and FSR need are fetched by the build, once, from their
+# owners' own repositories (a sparse clone, the commit checked):
+#   nvngx_dlss.dll      NVIDIA/DLSS, tag v310.9.16 (NVIDIA's licence)
+#   amd_fidelityfx_*    GPUOpen-LibrariesAndSDKs/FidelityFX-SDK, tag v2.4.0
+#                       (AMD's signed DLLs, AMD's licence)
+# Frame generation, the controls and the display mode are set in the game's
+# own F10 menu (what it saves wins over the choices below only for those).
+stack = "rust"
+repo = "https://github.com/larpcity/larp"
+ref = "2502e452a6eb28364c1cb64bbeadfaba613c9898"
+checkout = "larp"
+tags = ["larp"]
+
+build = [
+  ["cargo", "build", "--locked", "--release", "-p", "larp"],
+  ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "$ErrorActionPreference = 'Stop'; $d = '{cache_dir}/ffx-sdk'; $b = 'Kits/FidelityFX/signedbin'; if (-not (Test-Path \"$d/$b/amd_fidelityfx_loader_dx12.dll\")) {{ if (Test-Path $d) {{ Remove-Item -Recurse -Force $d }}; git clone --quiet --depth 1 --branch v2.4.0 --filter=blob:none --sparse https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK $d; if ($LASTEXITCODE) {{ throw 'clone failed' }}; git -C $d sparse-checkout set $b; if ($LASTEXITCODE) {{ throw 'sparse-checkout failed' }}; if ((git -C $d rev-parse HEAD) -ne '7539ae8b6568ad29ed78a753404351daf3b5cca7') {{ throw 'unexpected SDK commit' }} }}"],
+  ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "$ErrorActionPreference = 'Stop'; $d = '{cache_dir}/dlss-sdk'; $b = 'lib/Windows_x86_64/rel'; if (-not (Test-Path \"$d/$b/nvngx_dlss.dll\")) {{ if (Test-Path $d) {{ Remove-Item -Recurse -Force $d }}; git clone --quiet --depth 1 --branch v310.9.16 --filter=blob:none --sparse https://github.com/NVIDIA/DLSS $d; if ($LASTEXITCODE) {{ throw 'clone failed' }}; git -C $d sparse-checkout set $b; if ($LASTEXITCODE) {{ throw 'sparse-checkout failed' }}; if ((git -C $d rev-parse HEAD) -ne '9981c6350dc58c0ce21f024fd65e31e851c31689') {{ throw 'unexpected SDK commit' }} }}"],
+]
+run = [
+  "{repo_dir}/target/release/larp{exe_suffix}",
+  "run", "{game_dir}/{game_exe}", "--execute", "--console", "{console}", "{run_flags...}",
+]
+
+[vars]
+game_exe = "game_scarlett_master.exe"
+console = "series-x"
+run_flags = ""
+
+[env]
+LARP_GAME_DIR = "{game_dir}"
+LARP_CACHE_DIR = "{cache_dir}"
+LARP_DATA_DIR = "{data_dir}"
+
+[run_env]
+LARP_DLSS_PATH = "{cache_dir}/dlss-sdk/lib/Windows_x86_64/rel"
+LARP_FSR_PATH = "{cache_dir}/ffx-sdk/Kits/FidelityFX/signedbin"
+LARP_DISPLAY_MODE = "borderless"
+LARP_MOUSE_CAMERA = "direct"
+LARP_KEYBOARD_DRIVING = "1"
+LARP_PRELOAD_THREADS = "high"
+
+[[options]]
+id = "console"
+label = "Console"
+description = "Series X for 16 GB cards and more; Series S for 8 to 12 GB (add the stream budget below on a small card)."
+default = "auto"
+choices = [
+  { value = "x", label = "Series X", vars = { console = "series-x" } },
+  { value = "s", label = "Series S", vars = { console = "series-s" } },
+]
+auto = [
+  { gpu = "RTX (50[789]0|40[89]0|4070 Ti|3090|3080 Ti)|RX (7[89]00|9070)", value = "x" },
+  { gpu = ".*", value = "s" },
+]
+
+[[options]]
+id = "upscaler"
+label = "Upscaling"
+description = "DLSS on a GeForce RTX card, FSR on any other card. Off keeps the title's own."
+default = "auto"
+choices = [
+  { value = "off", label = "Off (the title's own)", env = { LARP_UPSCALER = "off" } },
+  { value = "dlss", label = "DLSS", env = { LARP_UPSCALER = "dlss" } },
+  { value = "fsr", label = "FSR", env = { LARP_UPSCALER = "fsr" } },
+]
+auto = [
+  { gpu = "RTX", value = "dlss" },
+  { gpu = ".*", value = "fsr" },
+]
+
+[[options]]
+id = "scale"
+label = "Upscaling quality"
+description = "Render size as a part of the output's: Quality draws more (sharper, slower), Performance less."
+when = { upscaler = ["dlss", "fsr"] }
+default = "balanced"
+choices = [
+  { value = "quality", label = "Quality", env = { LARP_UPSCALER_SCALE = "quality" } },
+  { value = "balanced", label = "Balanced", env = { LARP_UPSCALER_SCALE = "balanced" } },
+  { value = "performance", label = "Performance", env = { LARP_UPSCALER_SCALE = "performance" } },
+]
+
+[[options]]
+id = "resolution"
+label = "Output resolution"
+description = "The size the picture is shown at (what the upscaler fills); the title's own size when left alone."
+default = "auto"
+choices = [
+  { value = "title", label = "The title's own" },
+  { value = "1080p", label = "1080p", env = { LARP_RESOLUTION = "1080p" } },
+  { value = "1440p", label = "1440p", env = { LARP_RESOLUTION = "1440p" } },
+  { value = "4k", label = "4K", env = { LARP_RESOLUTION = "4k" } },
+]
+auto = [
+  { gpu = "RTX (50[6789]0|40[789]0|3090|3080)|RX (7[789]00|9070)", value = "1440p" },
+  { gpu = ".*", value = "1080p" },
+]
+
+[[options]]
+id = "controls"
+label = "Controls"
+description = "Keyboard and mouse, or a gamepad (with the matching button icons)."
+default = "mnk"
+choices = [
+  { value = "mnk", label = "Keyboard and mouse", env = { LARP_CONTROLS = "mnk", LARP_PROMPTS = "keys" } },
+  { value = "xbox", label = "Xbox gamepad", env = { LARP_CONTROLS = "pad", LARP_PROMPTS = "xbox" } },
+  { value = "ps", label = "PlayStation gamepad", env = { LARP_CONTROLS = "pad", LARP_PROMPTS = "playstation" } },
+]
