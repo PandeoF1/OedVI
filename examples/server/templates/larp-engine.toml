@@ -16,6 +16,9 @@
 #   nvngx_dlss.dll      NVIDIA/DLSS, tag v310.9.16 (NVIDIA's licence)
 #   amd_fidelityfx_*    GPUOpen-LibrariesAndSDKs/FidelityFX-SDK, tag v2.4.0
 #                       (AMD's signed DLLs, AMD's licence)
+# Agility SDK 1.620.2   Microsoft.Direct3D.D3D12 on nuget.org (Microsoft's
+#                       licence): larp needs D3D12\D3D12Core.dll beside larp.exe,
+#                       else it falls back to Windows' runtime and slower views.
 # Frame generation, the controls and the display mode are set in the game's
 # own F10 menu (what it saves wins over the choices below only for those).
 stack = "rust"
@@ -28,6 +31,7 @@ build = [
   ["cargo", "build", "--locked", "--release", "-p", "larp"],
   ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "$ErrorActionPreference = 'Stop'; $d = '{cache_dir}/ffx-sdk'; $b = 'Kits/FidelityFX/signedbin'; if (-not (Test-Path \"$d/$b/amd_fidelityfx_loader_dx12.dll\")) {{ if (Test-Path $d) {{ Remove-Item -Recurse -Force $d }}; git clone --quiet --depth 1 --branch v2.4.0 --filter=blob:none --sparse https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK $d; if ($LASTEXITCODE) {{ throw 'clone failed' }}; git -C $d sparse-checkout set $b; if ($LASTEXITCODE) {{ throw 'sparse-checkout failed' }}; if ((git -C $d rev-parse HEAD) -ne '7539ae8b6568ad29ed78a753404351daf3b5cca7') {{ throw 'unexpected SDK commit' }} }}"],
   ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "$ErrorActionPreference = 'Stop'; $d = '{cache_dir}/dlss-sdk'; $b = 'lib/Windows_x86_64/rel'; if (-not (Test-Path \"$d/$b/nvngx_dlss.dll\")) {{ if (Test-Path $d) {{ Remove-Item -Recurse -Force $d }}; git clone --quiet --depth 1 --branch v310.9.16 --filter=blob:none --sparse https://github.com/NVIDIA/DLSS $d; if ($LASTEXITCODE) {{ throw 'clone failed' }}; git -C $d sparse-checkout set $b; if ($LASTEXITCODE) {{ throw 'sparse-checkout failed' }}; if ((git -C $d rev-parse HEAD) -ne '9981c6350dc58c0ce21f024fd65e31e851c31689') {{ throw 'unexpected SDK commit' }} }}"],
+  ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "$ErrorActionPreference = 'Stop'; $d = '{repo_dir}/target/release/D3D12'; if (-not (Test-Path \"$d/D3D12Core.dll\")) {{ $z = '{cache_dir}/agility-sdk.zip'; New-Item -ItemType Directory -Force '{cache_dir}' | Out-Null; Invoke-WebRequest -UseBasicParsing -Uri 'https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.d3d12/1.620.2/microsoft.direct3d.d3d12.1.620.2.nupkg' -OutFile $z; if ((Get-FileHash $z -Algorithm SHA256).Hash -ne '70489669C2BBEAF318B62D72B0AC3E753D521387BFC848C9763791C4E920BFCC') {{ Remove-Item $z; throw 'unexpected Agility SDK package' }}; $t = '{cache_dir}/agility-sdk'; if (Test-Path $t) {{ Remove-Item -Recurse -Force $t }}; Expand-Archive $z $t; New-Item -ItemType Directory -Force $d | Out-Null; Copy-Item \"$t/build/native/bin/x64/D3D12Core.dll\" $d; Remove-Item -Recurse -Force $t, $z }}"],
 ]
 run = [
   "{repo_dir}/target/release/larp{exe_suffix}",
@@ -48,6 +52,7 @@ LARP_DATA_DIR = "{data_dir}"
 LARP_DLSS_PATH = "{cache_dir}/dlss-sdk/lib/Windows_x86_64/rel"
 LARP_FSR_PATH = "{cache_dir}/ffx-sdk/Kits/FidelityFX/signedbin"
 LARP_DISPLAY_MODE = "borderless"
+LARP_SKIP_INTRO = "1"
 LARP_MOUSE_CAMERA = "direct"
 LARP_KEYBOARD_DRIVING = "1"
 LARP_PRELOAD_THREADS = "high"
