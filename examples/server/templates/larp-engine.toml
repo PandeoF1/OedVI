@@ -53,8 +53,6 @@ LARP_DLSS_PATH = "{cache_dir}/dlss-sdk/lib/Windows_x86_64/rel"
 LARP_FSR_PATH = "{cache_dir}/ffx-sdk/Kits/FidelityFX/signedbin"
 LARP_DISPLAY_MODE = "borderless"
 LARP_SKIP_INTRO = "1"
-LARP_MOUSE_CAMERA = "direct"
-LARP_KEYBOARD_DRIVING = "1"
 LARP_PRELOAD_THREADS = "high"
 
 [[options]]
@@ -117,10 +115,10 @@ auto = [
 [[options]]
 id = "controls"
 label = "Controls"
-description = "Keyboard and mouse, or a gamepad (with the matching button icons)."
-default = "mnk"
+description = "A gamepad (Xbox or PlayStation icons) or keyboard and mouse. Gamepad by default."
+default = "xbox"
 choices = [
-  { value = "mnk", label = "Keyboard and mouse", env = { LARP_CONTROLS = "mnk", LARP_PROMPTS = "keys" } },
+  { value = "mnk", label = "Keyboard and mouse", env = { LARP_CONTROLS = "mnk", LARP_PROMPTS = "keys", LARP_MOUSE_CAMERA = "direct", LARP_KEYBOARD_DRIVING = "1" } },
   { value = "xbox", label = "Xbox gamepad", env = { LARP_CONTROLS = "pad", LARP_PROMPTS = "xbox" } },
   { value = "ps", label = "PlayStation gamepad", env = { LARP_CONTROLS = "pad", LARP_PROMPTS = "playstation" } },
 ]
