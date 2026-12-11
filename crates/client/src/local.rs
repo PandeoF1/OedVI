@@ -28,6 +28,7 @@ pub const BUILDERS: &[(&str, &str)] = &[
     ("coolfox", include_str!("../../../examples/server/builders/coolfox.toml")),
     ("kelvaroq", include_str!("../../../examples/server/builders/kelvaroq.toml")),
     ("larp", include_str!("../../../examples/server/builders/larp.toml")),
+    ("vodka", include_str!("../../../examples/server/builders/vodka.toml")),
     ("neo", include_str!("../../../examples/server/builders/neo.toml")),
     ("vicetay", include_str!("../../../examples/server/builders/vicetay.toml")),
     ("upstream", include_str!("../../../examples/server/builders/upstream.toml")),

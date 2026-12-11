@@ -10,6 +10,7 @@ pub const TEMPLATES: &[(&str, &str)] = &[
     ("victory-neo", include_str!("../../../examples/server/templates/victory-neo.toml")),
     ("victory-vicetay", include_str!("../../../examples/server/templates/victory-vicetay.toml")),
     ("larp-engine", include_str!("../../../examples/server/templates/larp-engine.toml")),
+    ("vodka-engine", include_str!("../../../examples/server/templates/vodka-engine.toml")),
 ];
 
 pub fn template(id: &str) -> Option<&'static str> {

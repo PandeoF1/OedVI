@@ -1,0 +1,9 @@
+# skuza-oss/vodka pinned to a commit read in advance (GeForce RTX only).
+# Options: console, DLSS / FSR and its quality, output resolution, controls
+# (gamepad by default). DLSS frame generation (with the built-in MFG
+# unlocker), ultrawide and the rest are set in its F10 menu.
+extends = "vodka-engine"
+name = "Vodka"
+description = "skuza-oss/vodka (a larp fork for RTX cards) pinned to a reviewed commit. Options: console, DLSS / FSR, resolution, controls."
+tags = ["vodka", "larp", "dlss", "nvidia"]
+order = 96

@@ -1,0 +1,33 @@
+# skuza-oss/vodka: a fork of larp (the larpcity one) for GeForce RTX cards, its
+# own binary `vodka`. Base of the "Vodka" builder; the Options menu and the
+# run environment come from larp-engine.
+#
+# Read in advance, at the pinned commit: every Rust dependency comes from
+# crates.io (no git dependency); the build scripts only compile the vendored
+# libdeflate and Opus C sources (third-party/) and the replacement shaders
+# (dxc); the title gets no network (loopback only); the only process the
+# binary starts is itself. The launcher of the repository (Tauri) is not
+# built and not used.
+#
+# The runtimes (Agility SDK, DLSS, FSR) come from the repository's own
+# scripts/get-runtimes.ps1: every file is downloaded from its publisher and
+# checked against a pinned SHA-256 and its Authenticode signer. NVIDIA only:
+# the author says AMD cards often crash in the driver's shader compiler.
+extends = "larp-engine"
+repo = "https://github.com/skuza-oss/vodka"
+ref = "8c65543e1b02bdb7c3c84e28a6f285f5685c7121"
+checkout = "vodka"
+tags = ["vodka", "larp"]
+
+build = [
+  ["cargo", "build", "--locked", "--release", "-p", "larp"],
+  ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "{repo_dir}/scripts/get-runtimes.ps1", "-Destination", "{repo_dir}/target/release", "-Components", "D3D12,DLSS,FSR"],
+]
+run = [
+  "{repo_dir}/target/release/vodka{exe_suffix}",
+  "run", "{game_dir}/{game_exe}", "--execute", "--console", "{console}", "{run_flags...}",
+]
+
+[run_env]
+LARP_DLSS_PATH = "{repo_dir}/target/release/dlss"
+LARP_FSR_PATH = "{repo_dir}/target/release/fsr"
