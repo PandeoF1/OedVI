@@ -29,5 +29,8 @@ run = [
 ]
 
 [run_env]
+# build.rs compiles the replacement shaders into target/shader-replace; this
+# fork looks only beside the executable and two folders up, so name it.
+LARP_SHADER_REPLACE = "{repo_dir}/target/shader-replace"
 LARP_DLSS_PATH = "{repo_dir}/target/release/dlss"
 LARP_FSR_PATH = "{repo_dir}/target/release/fsr"
